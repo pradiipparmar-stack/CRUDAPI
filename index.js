@@ -1,77 +1,70 @@
+require("dotenv").config(); // This lets your app read the .env file
+const mongoose = require("mongoose");
 const express = require("express");
-const fs = require("fs").promises;
-const path = require("path");
 
 const app = express();
-const FILE_PATH = path.join(__dirname, "text.json");
-
-app.use(express.json());
 const PORT = process?.env?.PORT || 5000;
+app.use(express.json());
+const MONGO_URI = process?.env?.MONGO_URI;
+// Connect to the database
+mongoose
+  .connect(MONGO_URI)
+  .then(() => console.log("Connected to MongoDB"))
+  .catch((err) => console.log(err));
 
-const getData = async () => {
+// A flexible blueprint that accepts any data structure
+const DataSchema = new mongoose.Schema({}, { strict: false });
+const DataModel = mongoose.model("Data", DataSchema);
+
+app.get("/", async (req, res) => {
   try {
-    const data = await fs.readFile(FILE_PATH, "utf8");
-    return data.trim() ? JSON.parse(data) : [];
+    const data = await DataModel.find();
+    console.log("data", data, DataModel);
+    res.json(data);
   } catch (error) {
-    if (error.code === "ENOENT") return []; // File does not exist yet
-    throw error;
+    res.status(500).json({ error: "Failed to fetch data" });
   }
-};
-const saveData = async (parsedData) => {
-  await fs.writeFile(FILE_PATH, JSON.stringify(parsedData, null, 2));
-};
-
-app.post("/", async (req, res) => {
-  let parsedData = await getData();
-
-  parsedData.push({
-    id: parsedData.length > 0 ? parsedData[parsedData.length - 1].id + 1 : 1,
-    ...req.body,
-  });
-  await saveData(parsedData);
-
-  res.status(201).json(parsedData);
 });
 
-app.delete("/:id", async (req, res) => {
+app.post("/", async (req, res) => {
   try {
-    const id = Number(req.params.id);
-    if (isNaN(id)) return res.status(400).json({ error: "Invalid ID" });
-    let parsedData = await getData();
-
-    if (id) {
-      parsedData = parsedData.filter((item, index) => item.id !== id);
-    }
-    await saveData(parsedData);
-
-    res.json(parsedData);
-  } catch (err) {
-    res.status(500).json({ error: "Failed to delete record" });
-  }
+    const newData = await DataModel.create(req.body);
+    res.status(201).json(newData);
+  } catch (error) {}
 });
 
 app.put("/:id", async (req, res) => {
   try {
-    const id = Number(req.params.id);
-    if (isNaN(id)) return res.status(400).json({ error: "Invalid ID" });
-    let parsedData = await getData();
+    const updatedData = await DataModel.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      { new: true },
+    );
 
-    if (Number(req?.params?.id)) {
-      const id = Number(req.params.id);
-      const index = parsedData.findIndex((item, index) => item.id === id);
-
-      if (index !== -1) {
-        parsedData[index] = { ...parsedData[index], ...req.body };
-      }
+    if (!updatedData) {
+      return res.status(404).json({ error: "Record not found" });
     }
-    await saveData(parsedData);
 
-    res.json(parsedData);
-  } catch (err) {
-    res.status(500).json({ error: "Failed to update record" });
+    res.status(200).json(updatedData);
+  } catch (e) {
+    res.status(500).json({ error: "Failed to update data" });
+  }
+});
+
+app.delete("/:id", async (req, res) => {
+  try {
+    const deletedData = await DataModel.findByIdAndDelete(req.params.id);
+
+    if (!deletedData) {
+      return res.status(404).json({ error: "Record not found" });
+    }
+
+    res.status(200).json({ message: "Deleted successfully", deletedData });
+  } catch (e) {
+    res.status(500).json({ error: "Failed to Deletw data" });
   }
 });
 
 app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
+  console.log(DataModel, PORT, MONGO_URI);
 });
